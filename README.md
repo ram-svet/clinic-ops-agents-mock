@@ -4,11 +4,14 @@
 > Every dietitian, partner and patient is fictional. No real patient data. No access to anyone's systems.
 
 ## What this is
-A mock telehealth nutrition clinic with three parts, built to show an AI automation workflow end to end:
+A mock telehealth nutrition clinic with five parts, built to show an AI automation workflow end to end:
 
 1. **Intake agent** (n8n AI Agent + Gemini free tier). Chats with a new patient, collects state, age, insurance and health focus, offers dietitian times, holds and books a visit, and can verify and cancel a booking. It talks; the database decides.
 2. **Analyst** (`tools/analyst.py`, read-only). Reads the saved chats and writes a ranked report of where patients drop off and where the assistant misbehaves, including by referral source and cancel reason.
 3. **One fix, measured.** The analyst's top finding became a change to the assistant, and the same test was run before and after.
+
+4. **Emails** (n8n + SMTP). A booking email and a cancellation email go to the address the patient gave in the contact form. A database trigger writes each email to an outbox table; an n8n workflow claims due rows (with retries, at most 5 attempts) and sends them. Simulated patients use @example.com addresses and are skipped, never emailed. An optional "instant" variant uses Postgres LISTEN/NOTIFY instead of polling every minute (`db/11_email_notify.sql`, `workflows/email_notifications_instant.n8n.json`; untested).
+5. **Slack digest** (n8n + a Slack incoming webhook). A daily message with counts only (chats, booked, left after seeing times, hesitant patients kept in touch, last 24 hours of bookings and cancellations). No names or emails. The webhook URL is not in the repo: paste it into the "Post to Slack" node after importing `workflows/analyst_digest.n8n.json`.
 
 Result of the fix (see `docs/case_study.md`): hesitant patients kept in touch went from **0 of 6 to 6 of 6** in the simulation, and the assistant stopped promising a response time that no system supports.
 
@@ -37,8 +40,10 @@ docker compose ps               # postgres should say healthy
 docker compose exec -T postgres psql -U clinic -d clinic -v ON_ERROR_STOP=1 -f /tests/tests.sql
 docker compose exec -T postgres psql -U clinic -d clinic -v ON_ERROR_STOP=1 -f /tests/intake_queries.sql
 ```
-Then open n8n at http://localhost:5678, import the three files in `workflows/` (`intake_agent`, `contact_capture`, `verify_identity`), re-select the Postgres and Google Gemini credentials, and Publish each one. Serve the chat page: `cd ui && python3 -m http.server 8000`, then open http://localhost:8000/chat.html.
-Database files in `db/` only run on a fresh volume; later files (04 to 09) are applied by hand with `psql -f`.
+Then open n8n at http://localhost:5678, import the files in `workflows/` (`intake_agent`, `contact_capture`, `verify_identity`, `email_notifications`, `analyst_digest`), re-select the Postgres and Google Gemini credentials, and Publish each one. Serve the chat page: `cd ui && python3 -m http.server 8000`, then open http://localhost:8000/chat.html.
+Database files in `db/` only run on a fresh volume; later files (04 to 11) are applied by hand with `psql -f`.
+
+Emails: in the email workflow's "Set sender" node put your sending address, create an SMTP credential (for Gmail use an app password, entered only in n8n; port 465 with SSL on, or 587 with SSL off), and Publish. The workflow only runs while the laptop and Docker are running, so a real deployment would need hosting.
 
 ## Generate chats, analyse, compare
 ```bash
@@ -62,4 +67,4 @@ The free Gemini tier allows roughly 15 full chats a day.
 | `docs/` | Adapter contract and the case study |
 
 ## Next steps (not built)
-Notion or Google Sheets as a second storage and CRM adapter; GoHighLevel adapter; a reschedule flow; a reply agent for follow-ups; cancel-policy time limits; a flag for possible duplicate bookings; emailed one-time-code verification.
+Notion or Google Sheets as a second storage and CRM adapter; GoHighLevel adapter; a reschedule flow; hosting so emails and the digest run without a laptop; a Metabase dashboard; a reply agent for follow-ups; cancel-policy time limits; a flag for possible duplicate bookings; emailed one-time-code verification.

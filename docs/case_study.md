@@ -18,6 +18,8 @@
 
 The invented response-time promise was also removed from the assistant's behaviour. It appeared only once in the analysed batch, so that part was not separately measured.
 
+**After the measured test.** I later changed the assistant's prompt again (it asked "what brings you in" after the patient had already said it) and added booking and cancellation emails (outbox pattern, mock addresses skipped) and a daily Slack digest of counts. Those changes were checked by hand, not in the before/after test.
+
 **Honest limits.** The test patients are rule-based and written by me; the assistant's replies are real. The sample is small (6 and 6, different random personas). In the simulation every hesitant patient accepts the form, which real people would not, so the number shows the assistant's behaviour changing, not a real-world conversion rate. Differences between referral sources in the report are partly built in by my persona mix. The free Gemini tier is not suitable for real patient data, and a production version would collect contact details outside the AI and verify identity with an emailed one-time code. I am not a lawyer.
 
 **What I would do next.** Measure real acceptance with a live pilot, add a second storage and CRM adapter (Notion or GoHighLevel), build a reschedule flow, and add a flag for possible duplicate bookings.

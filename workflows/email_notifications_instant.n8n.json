@@ -1,0 +1,188 @@
+{
+  "name": "Email notifications INSTANT (mock clinic)",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerMode": "listenTrigger",
+        "channelName": "email_outbox",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgresTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "name": "On new outbox row"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, kind, first_name, email, dietitian_name, starts_at_utc FROM claim_emails(10);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        260,
+        0
+      ],
+      "name": "Claim due emails"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "@example.com",
+              "operator": {
+                "type": "string",
+                "operation": "notEndsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        0
+      ],
+      "name": "Real address?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "send_from",
+              "value": "PUT-YOUR-SENDER-ADDRESS-HERE",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        -100
+      ],
+      "name": "Set sender"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.send_from }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.kind === 'booked' ? 'Your visit is booked' : 'Your visit was cancelled' }}",
+        "emailFormat": "text",
+        "text": "={{ $json.kind === 'booked' ? 'Hi ' + $json.first_name + ',\\n\\nYour first visit is booked with ' + $json.dietitian_name + ' on ' + $json.starts_at_utc + '.\\n\\nA team member will send visit details. If you need to cancel, open the chat and ask to cancel your booking.\\n\\n' : 'Hi ' + $json.first_name + ',\\n\\nYour visit with ' + $json.dietitian_name + ' on ' + $json.starts_at_utc + ' has been cancelled. You are welcome to book another time in the chat.\\n\\n' }}This is a MOCK clinic demo. No real visit was booked or cancelled.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        -100
+      ],
+      "name": "Send email"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT mark_email_sent($1::bigint);",
+        "options": {
+          "queryReplacement": "={{ [ $('Claim due emails').item.json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1300,
+        0
+      ],
+      "name": "Mark sent"
+    }
+  ],
+  "connections": {
+    "Claim due emails": {
+      "main": [
+        [
+          {
+            "node": "Real address?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Real address?": {
+      "main": [
+        [
+          {
+            "node": "Set sender",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set sender": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On new outbox row": {
+      "main": [
+        [
+          {
+            "node": "Claim due emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
