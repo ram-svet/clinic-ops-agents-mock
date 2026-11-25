@@ -13,7 +13,7 @@ A mock telehealth nutrition clinic with five parts, built to show an AI automati
 4. **Emails** (n8n + SMTP). A booking email and a cancellation email go to the address the patient gave in the contact form. A database trigger writes each email to an outbox table; an n8n workflow claims due rows (with retries, at most 5 attempts) and sends them. Simulated patients use @example.com addresses and are skipped, never emailed. An optional "instant" variant uses Postgres LISTEN/NOTIFY instead of polling every minute (`db/11_email_notify.sql`, `workflows/email_notifications_instant.n8n.json`; untested).
 5. **Slack digest** (n8n + a Slack incoming webhook). A daily message with counts only (chats, booked, left after seeing times, hesitant patients kept in touch, last 24 hours of bookings and cancellations). No names or emails. The webhook URL is not in the repo: paste it into the "Post to Slack" node after importing `workflows/analyst_digest.n8n.json`.
 
-Result of the fix (see `docs/case_study.md`): hesitant patients kept in touch went from **0 of 6 to 6 of 6** in the simulation, and the assistant stopped promising a response time that no system supports.
+Result of the fix (see `docs/case_study.md`): in the simulation, patients who said they needed time to think went from **0 of 6 to 6 of 6** offered a way to stay in touch. Patients who leave silently are still a gap.
 
 ## Design rules
 - **The AI reads and writes language. SQL decides facts.** Eligibility (state licence, insurer, age group, eating-disorder certification), ids, identity checks and availability live in database functions, not in the prompt.
