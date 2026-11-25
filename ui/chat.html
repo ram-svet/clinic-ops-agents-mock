@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock Clinic Chat (portfolio demo)</title>
+<style>
+  :root { --bg:#f6f7f5; --card:#fff; --ink:#1d2521; --muted:#66706b; --accent:#2f6f57; --accent-ink:#fff; --line:#dfe4e0; --patient:#e4efe9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:640px; margin:0 auto; height:100vh; display:flex; flex-direction:column; }
+  header { padding:14px 18px; background:var(--card); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:16px; margin:0; }
+  header small { color:var(--muted); display:block; font-size:12px; }
+  header button { background:none; border:1px solid var(--line); border-radius:8px; padding:6px 10px; cursor:pointer; color:var(--muted); }
+  #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:85%; padding:10px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .agent { background:var(--card); border:1px solid var(--line); align-self:flex-start; border-bottom-left-radius:4px; }
+  .patient { background:var(--patient); align-self:flex-end; border-bottom-right-radius:4px; }
+  .note { align-self:center; color:var(--muted); font-size:13px; }
+  .typing { color:var(--muted); font-style:italic; }
+  form.contact { align-self:flex-start; width:92%; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  form.contact label { font-size:13px; color:var(--muted); }
+  form.contact input[type=text], form.contact input[type=email], form.contact input[type=date] { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  form.contact .consent { display:flex; gap:8px; align-items:flex-start; font-size:13px; color:var(--ink); }
+  form.contact button { background:var(--accent); color:var(--accent-ink); border:0; border-radius:8px; padding:10px; font:inherit; cursor:pointer; }
+  form.contact .priv { font-size:12px; color:var(--muted); }
+  form.contact .err { color:#a3261a; font-size:13px; min-height:1em; }
+  #composer { display:flex; gap:8px; padding:12px 14px; background:var(--card); border-top:1px solid var(--line); }
+  #composer input { flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  #composer button { background:var(--accent); color:var(--accent-ink); border:0; border-radius:10px; padding:0 18px; font:inherit; cursor:pointer; }
+  button:disabled, input:disabled { opacity:.5; cursor:not-allowed; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Nutrition clinic chat</h1><small>Mock portfolio demo. Fictional clinic, synthetic data only. (page v3)</small></div>
+    <button id="reset" title="Start a new conversation">New chat</button>
+  </header>
+  <div id="log" aria-live="polite"></div>
+  <form id="composer" autocomplete="off">
+    <input id="input" type="text" placeholder="Type your message..." aria-label="Message">
+    <button type="submit" id="send">Send</button>
+  </form>
+</div>
+
+<script>
+// ---- Settings: these two URLs come from your n8n (see README). Workflows must be published/active. ----
+const CHAT_URL    = "http://localhost:5678/webhook/7c1f0a52-3b9e-4d1a-9a55-2f6c8e1b0d11/chat";
+const CONTACT_URL = "http://localhost:5678/webhook/contact";
+const VERIFY_URL  = "http://localhost:5678/webhook/verify";
+// Must match the consent sentence stored by save_contact() in db/04_contacts.sql
+const CONSENT_TEXT = "I agree the clinic team may contact me about my visit, and follow up if I do not finish booking.";
+const MARKER = "[[CONTACT_FORM]]";
+const VERIFY_MARKER = "[[VERIFY_FORM]]";
+
+const log = document.getElementById("log");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+
+function newSession() { return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); }
+let sessionId = newSession(); // a reload starts a new conversation, matching the empty page
+sessionStorage.setItem("clinicSession", sessionId);
+
+function add(cls, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;            // textContent, never innerHTML: agent output is untrusted text
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+  return d;
+}
+function note(text) { const d = document.createElement("div"); d.className = "note"; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; }
+
+async function askAgent(text) {
+  const typing = add("agent typing", "Typing...");
+  sendBtn.disabled = true; input.disabled = true;
+  try {
+    const res = await fetch(CHAT_URL + "?action=sendMessage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "sendMessage", sessionId: sessionId, chatInput: text })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    typing.remove();
+    const out = String(data.output ?? data.text ?? data.message ?? "");
+    const wantsForm = out.includes(MARKER);
+    const wantsVerify = out.includes(VERIFY_MARKER);
+    const clean = out.split(MARKER).join("").split(VERIFY_MARKER).join("").trim();
+    if (clean) add("agent", clean);
+    if (wantsForm) showContactForm();
+    if (wantsVerify) showVerifyForm();
+    if (!out) add("agent", "(No reply received.)");
+  } catch (e) {
+    typing.remove();
+    add("agent", "Sorry, something went wrong reaching the assistant. Please try again.");
+    console.error(e);
+  } finally {
+    sendBtn.disabled = false; input.disabled = false; input.focus();
+  }
+}
+
+function showContactForm() {
+  if (document.querySelector("form.contact")) return;   // only one open form at a time
+  const f = document.createElement("form");
+  f.className = "contact";
+  f.innerHTML =
+    '<label>First name<input type="text" name="first_name" maxlength="60" required></label>' +
+    '<label>Email<input type="email" name="email" maxlength="254" required></label>' +
+    '<label class="consent"><input type="checkbox" name="consent" required><span></span></label>' +
+    '<div class="priv">This form sends your details straight to the clinic team. The chat assistant never sees them.</div>' +
+    '<div class="err" role="alert"></div>' +
+    '<button type="submit">Save my details</button>';
+  f.querySelector(".consent span").textContent = CONSENT_TEXT;
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const err = f.querySelector(".err"); err.textContent = "";
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      const res = await fetch(CONTACT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          first_name: f.first_name.value,
+          email: f.email.value,
+          consent: f.consent.checked
+        })
+      });
+      const data = await res.json();
+      if (data.ok === true) {
+        f.remove();
+        note("Details saved securely.");
+        askAgent("I have submitted my contact details.");     // the agent only learns THAT it happened, then verifies
+      } else {
+        const msgs = { invalid_email: "That email does not look right.", name_required: "Please enter your first name.",
+                       consent_required: "Please tick the consent box.", unknown_session: "Please send a message in the chat first." };
+        err.textContent = msgs[data.reason] || "Could not save your details. Please try again.";
+        btn.disabled = false;
+      }
+    } catch (e) {
+      err.textContent = "Could not reach the server. Please try again.";
+      btn.disabled = false;
+    }
+  });
+  log.appendChild(f);
+  log.scrollTop = log.scrollHeight;
+  f.first_name.focus();
+}
+
+function showVerifyForm() {
+  if (document.querySelector("form.verify")) return;
+  const f = document.createElement("form");
+  f.className = "contact verify";
+  f.innerHTML =
+    '<label>Email you booked with<input type="email" name="email" maxlength="254" required></label>' +
+    '<label>Visit date (UTC, as shown in your confirmation)<input type="date" name="visit_date" required></label>' +
+    '<div class="priv">This form checks your details directly with the clinic system. The chat assistant never sees them.</div>' +
+    '<div class="err" role="alert"></div>' +
+    '<button type="submit">Verify</button>';
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const err = f.querySelector(".err"); err.textContent = "";
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      const res = await fetch(VERIFY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, email: f.email.value, visit_date: f.visit_date.value })
+      });
+      const data = await res.json();
+      if (data.ok === true) {
+        f.remove();
+        note("Verified.");
+        askAgent("I have completed verification.");
+      } else {
+        const msgs = { not_found: "We could not match those details to an upcoming visit.",
+                       too_many_attempts: "Too many attempts. Please try again later or ask for a team member." };
+        err.textContent = msgs[data.reason] || "Could not verify. Please try again.";
+        btn.disabled = false;
+      }
+    } catch (e) {
+      err.textContent = "Could not reach the server. Please try again.";
+      btn.disabled = false;
+    }
+  });
+  log.appendChild(f);
+  log.scrollTop = log.scrollHeight;
+  f.email.focus();
+}
+
+document.getElementById("composer").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  add("patient", text);
+  askAgent(text);
+});
+
+document.getElementById("reset").addEventListener("click", () => {
+  sessionId = newSession();
+  sessionStorage.setItem("clinicSession", sessionId);
+  log.innerHTML = "";
+  add("agent", "New chat started. Say hi whenever you are ready.");
+});
+
+add("agent", "Hi! Say hello to get started.");
+</script>
+</body>
+</html>

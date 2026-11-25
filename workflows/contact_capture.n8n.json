@@ -1,0 +1,57 @@
+{
+  "name": "Contact capture (mock clinic)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contact",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*",
+          "responseData": "firstEntryJson"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "name": "Contact form submitted",
+      "webhookId": "b3a6d1c4-52f7-4e08-9c1d-6e4f2a7b9d30"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT ok, reason FROM save_contact($1, $2, $3, $4::boolean);",
+        "options": {
+          "queryReplacement": "={{ [ $('Contact form submitted').first().json.body.session_id, $('Contact form submitted').first().json.body.first_name, $('Contact form submitted').first().json.body.email, $('Contact form submitted').first().json.body.consent === true ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        260,
+        0
+      ],
+      "name": "Save contact"
+    }
+  ],
+  "connections": {
+    "Contact form submitted": {
+      "main": [
+        [
+          {
+            "node": "Save contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

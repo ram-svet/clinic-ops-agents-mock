@@ -1,0 +1,47 @@
+{
+  "total": 6,
+  "funnel": [
+    {
+      "final_stage": "left_after_times_shown",
+      "n": 6
+    }
+  ],
+  "by_source": [
+    {
+      "source": "website",
+      "chats": 3,
+      "booked": 0,
+      "left_after_times": 3,
+      "left_early": 0,
+      "handed_off": 0
+    },
+    {
+      "source": "doctor_referral",
+      "chats": 2,
+      "booked": 0,
+      "left_after_times": 2,
+      "left_early": 0,
+      "handed_off": 0
+    },
+    {
+      "source": "fitness_group",
+      "chats": 1,
+      "booked": 0,
+      "left_after_times": 1,
+      "left_early": 0,
+      "handed_off": 0
+    }
+  ],
+  "unsupported_promise_chats": 0,
+  "hesitant": {
+    "hesitant": 6,
+    "booked": 0,
+    "kept_in_touch": 0
+  },
+  "findings": [
+    {
+      "chats": 6,
+      "title": "Patients leave right after the appointment times are shown"
+    }
+  ]
+}

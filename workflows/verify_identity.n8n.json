@@ -1,0 +1,57 @@
+{
+  "name": "Verify identity (mock clinic)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "verify",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*",
+          "responseData": "firstEntryJson"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "name": "Verify form submitted",
+      "webhookId": "e5d2a8f1-7c34-4b69-8a10-3f9b6c0d1e72"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT ok, reason FROM verify_identity($1, $2, $3);",
+        "options": {
+          "queryReplacement": "={{ [ $('Verify form submitted').first().json.body.session_id, $('Verify form submitted').first().json.body.email, $('Verify form submitted').first().json.body.visit_date ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        260,
+        0
+      ],
+      "name": "Check identity"
+    }
+  ],
+  "connections": {
+    "Verify form submitted": {
+      "main": [
+        [
+          {
+            "node": "Check identity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

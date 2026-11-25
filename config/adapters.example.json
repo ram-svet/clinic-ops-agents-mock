@@ -1,0 +1,29 @@
+{
+  "_comment": "Which adapter serves each capability, and which actions each agent may call. Edit the values, not the agent.",
+  "adapters": {
+    "storage": "postgres",
+    "scheduling": "postgres",
+    "crm": "google_sheets",
+    "notify": "gmail"
+  },
+  "permissions": {
+    "intake_agent": [
+      "storage.start_conversation", "storage.save_lead", "storage.update_lead", "storage.log_message",
+      "scheduling.find_slots", "scheduling.hold_slot", "scheduling.confirm_slot", "scheduling.release_slot",
+      "crm.upsert_contact", "crm.add_tag",
+      "notify.draft_patient_message", "notify.alert_staff"
+    ],
+    "reply_agent": [
+      "storage.update_lead", "storage.log_message",
+      "scheduling.find_slots", "scheduling.hold_slot", "scheduling.confirm_slot", "scheduling.release_slot",
+      "notify.draft_patient_message", "notify.alert_staff"
+    ],
+    "analyst_agent": [
+      "storage.read_only"
+    ]
+  },
+  "llm": {
+    "provider": "set later (gemini or claude)",
+    "model": "copy the exact model ID from the provider console"
+  }
+}

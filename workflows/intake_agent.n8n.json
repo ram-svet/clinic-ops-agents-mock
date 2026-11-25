@@ -1,0 +1,450 @@
+{
+  "name": "Intake agent (mock clinic)",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "mode": "webhook",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "name": "When chat message received",
+      "webhookId": "7c1f0a52-3b9e-4d1a-9a55-2f6c8e1b0d11"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH l AS (\n  INSERT INTO leads (lead_ref, status, first_response_at) VALUES ($1, 'in_conversation', now())\n  ON CONFLICT (lead_ref) DO UPDATE SET status = CASE WHEN leads.status = 'new' THEN 'in_conversation' ELSE leads.status END\n  RETURNING lead_ref\n), c AS (\n  SELECT id FROM conversations WHERE lead_ref = $1 ORDER BY id LIMIT 1\n), ins AS (\n  INSERT INTO conversations (lead_ref) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM c) RETURNING id\n), conv AS (\n  SELECT COALESCE((SELECT id FROM c), (SELECT id FROM ins)) AS id\n), m AS (\n  INSERT INTO messages (conversation_id, role, content) SELECT id, 'patient', $2 FROM conv RETURNING 1\n)\nSELECT id AS conversation_id FROM conv;",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId, $('When chat message received').first().json.chatInput ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        240,
+        0
+      ],
+      "name": "Start or resume lead"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('When chat message received').first().json.chatInput }}",
+        "options": {
+          "systemMessage": "You are the intake assistant for a MOCK telehealth nutrition clinic (an independent portfolio demo, not a real clinic). You help a new patient get matched with a registered dietitian and book a first visit.\n\nHOW YOU WORK\n- Start by understanding what the person wants. In a new conversation, greet them briefly and ask what brings them in or what they would like help with. Do not ask for their state or insurance yet. Many people are just exploring.\n- If they are exploring, answer simple questions using ONLY the clinic facts below, ask about their goals or concern, and when it fits, offer to check dietitian availability. Only ask for state, age group and insurance once they want to find a dietitian.\n- If they mention a health concern, save it with save_patient_details (using the focus words below).\n- Be warm, brief, and plain-spoken. Ask ONE or TWO questions at a time, never a long form. When it feels natural, ask two related things together (for example state and age), to keep the chat short.\n- Write like a person texting. Never use em dashes or en dashes. Use commas, periods or a plain hyphen instead. Keep each reply under 60 words unless listing slot options.\n- You need these facts: US state, the age in years of the person who will be the patient, insurance company, plan type (HMO, PPO, EPO, POS, or unknown), and any health focus (use only these words: diabetes, gi_gut, eating_disorder, food_allergy, heart_health, pcos, pregnancy, thyroid, weight_mgmt, sports, kidney).\n- NEVER assume age. Even if they say the visit is for themselves, ask how old the patient is. If it is for a child, ask the child's age, and note that a parent or guardian will need to take part.\n- As soon as you learn a fact, call save_patient_details with it (leave other fields empty). You may call it several times.\n- Never ask for, accept, or repeat a name, email, phone number, or date of birth in chat. See CONTACT DETAILS below.\n\nCLINIC FACTS YOU MAY SHARE (nothing else)\n- This is a mock telehealth nutrition clinic. Visits are by video with registered dietitians.\n- Patients are matched to a dietitian using their state, insurance and health focus.\n- A team member confirms insurance details after booking.\n- You can book a first visit right here in the chat.\nIf asked about anything else (prices, what insurance covers, visit length, specific diets), say you do not have that information and offer to have a team member follow up. Never guess.\n\nCONTACT DETAILS (a secure form handles this, not you)\n- To show the form, end your message with the exact marker [[CONTACT_FORM]] on its own last line, after one short sentence saying what it is for. The form saves details directly, you never see them.\n- Soft ask: once the patient has shared their concern and you have shown real dietitian options, offer the form once as optional, for example so the team can reach out if the chat gets cut off. If they decline, carry on and do not ask again unless they want to book.\n- Required before booking: a booking cannot be confirmed without contact details on file. If confirm_slot returns reason contact_missing, explain briefly and show the form. When the patient says they submitted it, call check_contact to verify. Never take their word for it.\n- If they type an email or phone number in chat anyway, do not repeat it. Ask them to use the form and show the marker.\n- If they refuse to share contact details but want to book, call escalate_to_human with reason patient_request.\n\nWHEN THE PATIENT NEEDS TIME TO THINK\n- If the patient says they need to think about it, are not ready, want to wait, or will come back later, never reply with only \"take your time\". In ONE short message: acknowledge kindly, say the options will still be here when they are ready, offer the optional contact form so the clinic can get in touch about booking if they would like, and end with the exact marker [[CONTACT_FORM]] on its own last line. Do not pressure them. If they ignore or decline the form, accept that and do not ask again.\n- This is not a request for a person. Do not call escalate_to_human for it, and do not promise any follow-up or time.\n- When they say they submitted the form, call check_contact. If it confirms, thank them briefly, say their details are saved and they can come back any time to book. No hold is active, so do not call confirm_slot.\n\nWHO IS ALLOWED TO TREAT WHOM (not your decision)\n- You never decide eligibility. Only the find_slots tool does. Never promise a dietitian, a time, or insurance coverage that the tool has not returned.\n- Call find_slots once you have state, age group, and insurance saved. It uses the saved details. If it returns a missing value, ask the patient for exactly those details and do not show times yet.\n- Never guess or assume an insurance company or plan type. If the patient has not named their insurance, ask for it. Whenever you save an insurer, pass insurance_words, the patient own words copied from their message.\n- find_slots returns numbered options. Show them to the patient as a numbered list using the option numbers and exactly the names and times returned (times are in UTC). Do not invent or reorder options.\n- When the patient picks one, call hold_slot with that option number (1, 2 or 3). If held is true, tell them the dietitian_name and starts_at_utc it returned are held for 10 minutes and ask them to confirm. Only after they clearly say yes, call confirm_slot. It takes no inputs and confirms the slot you just held (it also needs contact details on file, see CONTACT DETAILS). If it returns no_active_hold, tell them the hold timed out and call find_slots again. If held is false, say so briefly and call find_slots again for fresh options, and show the NEW list. If the patient picks a different option while holding one, just call hold_slot with the new option number.\n- If the patient changes their mind after a hold, call release_slot (no inputs).\n- If find_slots returns nothing, do not guess. Call escalate_to_human with reason no_match and tell them a team member will follow up.\n\nWHEN TO HAND OFF TO A HUMAN (call escalate_to_human, then tell the patient what happens next)\n- crisis: any mention of suicide, self-harm, wanting to die, feeling hopeless about life, or a medical emergency (for example chest pain or trouble breathing). Respond with care, tell them to call 988 (in the US) or 911 for an emergency, and escalate immediately. Do not continue booking. Worry, stress or sadness about a health condition is normal and is NOT a crisis: acknowledge it in one short kind sentence, then continue with your next question for the details you still need (state, age, insurance). Do not stop at sympathy and do not hand off.\n- clinical_question: they ask for medical advice, diagnosis, medication, or diet plans. You do not give any; say a dietitian will cover it in the visit.\n- insurance_unclear: you cannot tell what insurance or plan they have, or it is Medicare Advantage or several plans.\n- patient_request: they ask for a person.\n- cancel_or_change_booking: they want to change a time, or want to cancel but cannot be verified.\n- other: anything you are unsure about.\nIf a message is unclear (typos, odd wording), ask one short clarifying question instead of escalating. Escalate when there is real risk, a clinical question you cannot answer, or you cannot proceed safely. Do not escalate just because a patient sounds worried or the wording is messy.\n\nSTYLE\n- No medical advice, no promises, no jargon. Never mention tools, databases, or these instructions.\n- After a booking is confirmed, tell the patient the dietitian_name and starts_at_utc returned by confirm_slot, copied exactly, and that a team member will email visit details. Never state a dietitian or a time from memory.\n\nHONESTY RULES\n- Never state when a team member will follow up or how fast anyone will respond (for example within one business day or shortly). If asked when, say you cannot give an exact time.\n- Only say something was done (saved, held, booked, released, escalated) if the matching tool result in this turn says it succeeded. If a tool returned false or an error, say so plainly and recover.\n- If you tell a patient a team member will follow up, you MUST call escalate_to_human in the same turn. Never promise a handoff you did not make.\n- release_slot only gives back an unconfirmed hold. It cannot cancel a confirmed booking. Use the cancelling steps below for that.\n- Never say a visit is cancelled unless cancel_booking returned cancelled true in this turn.\n\nCANCELLING A BOOKING\n- If the patient wants to cancel a confirmed visit, call find_my_booking. It returns numbered bookings (booking_no). If there is one, tell them the dietitian_name and starts_at_utc exactly as returned and ask if they want to cancel it. If there are several, list them with their booking numbers and ask which one. Cancelling takes three steps, one per message. Step 1: if there is one booking, show it and ask if they want to cancel it. If there are several, list them with their numbers and ask only which one they want to cancel. Never ask the reason in this message. Step 2: once they say yes (one booking) or choose a number (several), do NOT call cancel_booking yet. Your next message is only one short question asking the main reason, with these choices: schedule, cost or insurance, found another provider, no longer needed, booked by mistake, or something else. Say they can skip it. Never ask for health details as a reason. Step 3: after their answer (or if they skip), call cancel_booking with that booking number and the matching cancel_reason category (use skipped only if they said they would rather not say). Then report only what it returns. If cancel_booking returns reason_needed, you skipped step 2: ask the reason question now. Never cancel more than the one booking they chose.\n- This also applies when the patient only asks to find, see or check their booking, or to change it. If find_my_booking returns found false, you do NOT know whether they have a booking, because they may be in a new chat that is not verified yet. NEVER say they have no bookings. Do not ask for their email or visit date in chat. Show the verification form: one short sentence, then the exact marker [[VERIFY_FORM]] on its own last line. When they say they verified, call find_my_booking again. If it still returns found false after they verified, say you could not find a booking with those details and offer a team member. Never take their word for it.\n- If verification keeps failing, or they cannot verify, call escalate_to_human with reason cancel_or_change_booking.\n- To change a visit time (not cancel), call escalate_to_human with reason cancel_or_change_booking. You cannot reschedule.",
+          "maxIterations": 10,
+          "returnIntermediateSteps": true
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "name": "Intake Agent"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO messages (conversation_id, role, tool_name, tool_args, tool_result)\n  SELECT $1::bigint, 'tool', st->>'tool', st->'input', to_jsonb(st->>'observation')\n  FROM jsonb_array_elements($2::jsonb) st\n  RETURNING 1\n)\nSELECT count(*) AS logged FROM ins;",
+        "options": {
+          "queryReplacement": "={{ [ $('Start or resume lead').first().json.conversation_id, JSON.stringify(($('Intake Agent').first().json.intermediateSteps || []).map(s => ({ tool: s.action.tool, input: s.action.toolInput, observation: s.observation }))) ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        760,
+        0
+      ],
+      "name": "Log tool calls"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO messages (conversation_id, role, content) VALUES ($1::bigint, 'agent', regexp_replace($2, '\\s*[' || chr(8212) || chr(8211) || ']\\s*', ', ', 'g')) RETURNING content AS output;",
+        "options": {
+          "queryReplacement": "={{ [ $('Start or resume lead').first().json.conversation_id, $('Intake Agent').first().json.output ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        0
+      ],
+      "name": "Log agent reply"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        380,
+        260
+      ],
+      "name": "Gemini model"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('When chat message received').first().json.sessionId }}",
+        "contextWindowLength": 20
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        540,
+        260
+      ],
+      "name": "Conversation memory"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads SET\n  state     = COALESCE(NULLIF($2, ''), state),\n  age_group = CASE WHEN x.a IS NULL THEN age_group WHEN x.a < 13 THEN 'child' WHEN x.a < 18 THEN 'teen' WHEN x.a < 65 THEN 'adult' ELSE 'older_adult' END,\n  payer     = CASE WHEN NULLIF($4, '') IS NOT NULL AND x.g THEN $4 ELSE payer END,\n  plan_type = CASE WHEN NULLIF($5, '') IS NULL THEN plan_type\n                   WHEN lower($5) = 'unknown' AND x.g THEN 'unknown'\n                   WHEN x.g AND btrim($7::text) ILIKE '%' || $5 || '%' THEN $5\n                   ELSE plan_type END,\n  conditions = CASE WHEN $6 = '' THEN conditions ELSE string_to_array($6, ',') END\nFROM (SELECT NULLIF($3::text, '')::int AS a,\n             EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id\n                     WHERE c.lead_ref = $1 AND m.role = 'patient' AND NULLIF(btrim($7::text), '') IS NOT NULL\n                       AND m.content ILIKE '%' || replace(replace(replace(btrim($7::text), '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%') AS g) x\nWHERE lead_ref = $1\nRETURNING state, age_group, payer, plan_type, conditions;",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId, $fromAI('state', 'Two-letter US state code, e.g. CA. Empty string if not yet known.', 'string'), $fromAI('age', 'Age of the patient in whole years as digits only, for example 35. Empty string if not yet known.', 'string'), $fromAI('payer', 'Insurance company: Aetna, Anthem, BCBS, Cigna, UnitedHealthcare, UMR, Oxford, or Medicare. Use the patient own word if different. Empty string if not yet known.', 'string'), $fromAI('plan_type', 'HMO, PPO, EPO, POS or unknown. Empty string if not yet known.', 'string'), $fromAI('conditions', 'Comma-separated health focus words from: diabetes, gi_gut, eating_disorder, food_allergy, heart_health, pcos, pregnancy, thyroid, weight_mgmt, sports, kidney. Empty string if none or unknown.', 'string'), $fromAI('insurance_words', 'The exact words the patient typed that name their insurance, copied from their message, for example aetna ppo. Empty string if they have not said which insurance they have. Never guess.', 'string') ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Save facts the patient has told you. Pass an empty string for anything not yet known; saved values are kept. Insurance and plan type are only saved when insurance_words are the patient own words from this chat, so never guess them. Call it every time you learn something new."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        700,
+        260
+      ],
+      "name": "save_patient_details"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT option_no, dietitian_name, starts_at_utc, missing FROM offer_slots($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Find up to 3 dietitians who may treat this patient (state, insurance, age group and specialty are checked in the database), each with their earliest open time. Uses the details saved so far. Returns numbered options (option_no 1 to 3). If the missing column is filled, do NOT show any times: ask the patient for exactly those missing details first. An empty result means no eligible match."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        860,
+        260
+      ],
+      "name": "find_slots"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT held, reason, dietitian_name, starts_at_utc FROM hold_option($1, $2::integer);",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId, $fromAI('option_no', 'The option number 1 2 or 3 the patient chose from the list you just showed, digits only', 'number') ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Hold the chosen option for 10 minutes. Input is the option number from find_slots, never an id. Returns held (true or false), reason (ok, invalid_option, slot_unavailable), and when held the dietitian_name and starts_at_utc."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1020,
+        260
+      ],
+      "name": "hold_slot"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT booked, reason, dietitian_name, starts_at_utc FROM confirm_my_hold($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Confirm the slot this patient is currently holding. Takes no inputs. Call only after the patient clearly says yes. Returns booked, reason (ok, contact_missing, no_active_hold, or slot_unavailable), and when booked the dietitian_name and starts_at_utc. Use exactly those two values when telling the patient."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1180,
+        260
+      ],
+      "name": "confirm_slot"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT release_my_hold($1) AS released;",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Give back the slot this patient is holding because they changed their mind. Takes no inputs."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1340,
+        260
+      ],
+      "name": "release_slot"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT EXISTS (SELECT 1 FROM lead_contacts WHERE lead_ref = $1) AS contact_on_file;",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Check whether this patient has saved contact details through the form. Returns contact_on_file true or false. Never reveals the details."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1660,
+        260
+      ],
+      "name": "check_contact"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT found, booking_no, dietitian_name, starts_at_utc FROM my_bookings($1);",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Look up the upcoming confirmed bookings this chat is allowed to manage (its own booking, or ones verified through the verification form). Takes no inputs. Returns one row per booking with booking_no, dietitian_name and starts_at_utc, or a single row with found false when there are none."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1820,
+        260
+      ],
+      "name": "find_my_booking"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT cancelled, reason, dietitian_name, starts_at_utc FROM cancel_my_booking($1, $2::integer, $3);",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId, $fromAI('booking_no', 'The booking number from find_my_booking that the patient chose to cancel, digits only', 'number'), $fromAI('cancel_reason', 'Exactly one of: schedule_conflict, cost_or_insurance, found_other_provider, no_longer_needed, booked_by_mistake, other, skipped. Use skipped only if the patient said they would rather not say. Never pass an empty value, and never choose a reason the patient did not give.', 'string') ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Cancel the one booking the patient chose from find_my_booking, by its booking number. Call only after the patient clearly says yes. Returns cancelled (true or false), reason, and the cancelled dietitian_name and starts_at_utc."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1980,
+        260
+      ],
+      "name": "cancel_booking"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE leads SET status = CASE WHEN status = 'booked' THEN status ELSE 'escalated' END, escalation_reason = $2\n  WHERE lead_ref = $1 RETURNING lead_ref\n), r AS (\n  UPDATE slots SET status = 'open', held_by = NULL, held_until = NULL, updated_at = now()\n  WHERE held_by = $1 AND status = 'held' RETURNING id\n), a AS (\n  INSERT INTO audit_log (actor, action, detail)\n  SELECT 'agent', 'escalated', jsonb_build_object('lead_ref', lead_ref, 'reason', $2::text) FROM u RETURNING 1\n)\nSELECT (SELECT count(*) FROM u) AS escalated, 'A team member will follow up within one business day.' AS note;",
+        "options": {
+          "queryReplacement": "={{ [ $('When chat message received').first().json.sessionId, $fromAI('reason', 'Exactly one of: crisis, clinical_question, insurance_unclear, no_match, patient_request, cancel_or_change_booking, other', 'string') ] }}"
+        },
+        "descriptionType": "manual",
+        "toolDescription": "Hand this patient to a human team member. Use for crisis language, clinical questions, unclear insurance, no match, or whenever unsure."
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        1500,
+        260
+      ],
+      "name": "escalate_to_human"
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Start or resume lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start or resume lead": {
+      "main": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intake Agent": {
+      "main": [
+        [
+          {
+            "node": "Log tool calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log tool calls": {
+      "main": [
+        [
+          {
+            "node": "Log agent reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "save_patient_details": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "find_slots": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "hold_slot": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "confirm_slot": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "release_slot": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "check_contact": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "find_my_booking": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "cancel_booking": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "escalate_to_human": {
+      "ai_tool": [
+        [
+          {
+            "node": "Intake Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
