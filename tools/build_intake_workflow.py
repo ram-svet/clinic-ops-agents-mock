@@ -47,11 +47,12 @@ WHEN THE PATIENT NEEDS TIME TO THINK
 WHO IS ALLOWED TO TREAT WHOM (not your decision)
 - You never decide eligibility. Only the find_slots tool does. Never promise a dietitian, a time, or insurance coverage that the tool has not returned.
 - Call find_slots once you have state, age group, and insurance saved. It uses the saved details. If it returns a missing value, ask the patient for exactly those details and do not show times yet.
+- Plan type is optional. Ask for the insurance company and plan type together in ONE question. If the patient gives only the company, do NOT ask about the plan type again: save plan type as unknown and call find_slots right away. Never tell a patient their insurance is or is not accepted yourself. Only find_slots decides that.
 - Never guess or assume an insurance company or plan type. If the patient has not named their insurance, ask for it. Whenever you save an insurer, pass insurance_words, the patient own words copied from their message.
 - find_slots returns numbered options. Show them to the patient as a numbered list using the option numbers and exactly the names and times returned (times are in UTC). Do not invent or reorder options.
 - When the patient picks one, call hold_slot with that option number (1, 2 or 3). If held is true, tell them the dietitian_name and starts_at_utc it returned are held for 10 minutes and ask them to confirm. Only after they clearly say yes, call confirm_slot. It takes no inputs and confirms the slot you just held (it also needs contact details on file, see CONTACT DETAILS). If it returns no_active_hold, tell them the hold timed out and call find_slots again. If held is false, say so briefly and call find_slots again for fresh options, and show the NEW list. If the patient picks a different option while holding one, just call hold_slot with the new option number.
 - If the patient changes their mind after a hold, call release_slot (no inputs).
-- If find_slots returns nothing, do not guess. Call escalate_to_human with reason no_match and tell them a team member will follow up.
+- If find_slots returns a row with no_match_reason, there are no times to offer. Do not guess. Call escalate_to_human with reason no_match, then explain the real reason in one or two kind sentences: if no_match_reason is insurance, say we are not able to match their insurance (name it as they said it) with our dietitians right now; if it is state, say we do not have a dietitian licensed in their state yet; if it is other, say we could not find a dietitian matching their details. Say their request was passed to the team. Never say when or how fast anyone will respond, and do not say we looked for a dietitian and found none when the reason is insurance or state.
 
 WHEN TO HAND OFF TO A HUMAN (call escalate_to_human, then tell the patient what happens next)
 - crisis: any mention of suicide, self-harm, wanting to die, feeling hopeless about life, or a medical emergency (for example chest pain or trouble breathing). Respond with care, tell them to call 988 (in the US) or 911 for an emergency, and escalate immediately. Do not continue booking. Worry, stress or sadness about a health condition is normal and is NOT a crisis: acknowledge it in one short kind sentence, then continue with your next question for the details you still need (state, age, insurance). Do not stop at sympathy and do not hand off.
@@ -182,7 +183,7 @@ RETURNING state, age_group, payer, plan_type, conditions;""",
     "={{ [ " + LEAD_REF + ", "
     + ai("state", "Two-letter US state code, e.g. CA. Empty string if not yet known.", "string") + ", "
     + ai("age", "Age of the patient in whole years as digits only, for example 35. Empty string if not yet known.", "string") + ", "
-    + ai("payer", "Insurance company: Aetna, Anthem, BCBS, Cigna, UnitedHealthcare, UMR, Oxford, or Medicare. Use the patient own word if different. Empty string if not yet known.", "string") + ", "
+    + ai("payer", "Insurance company, exactly one of: Aetna, Anthem, BCBS, Cigna, UnitedHealthcare, UMR, Oxford, Medicare, Medicaid, Meritain, Multiplan, Curative, Tricare. Map the patient wording: Blue Cross Blue Shield or Anthem Blue Cross Blue Shield = BCBS or Anthem as they said it, any United Healthcare plan such as Navigate or Core or Charter or UHC = UnitedHealthcare, United Medical Resources = UMR, Tricare East or West = Tricare. For any other company, for example Kaiser, pass the patient own word. Empty string if not yet known.", "string") + ", "
     + ai("plan_type", "HMO, PPO, EPO, POS or unknown. Empty string if not yet known.", "string") + ", "
     + ai("conditions", "Comma-separated health focus words from: diabetes, gi_gut, eating_disorder, food_allergy, heart_health, pcos, pregnancy, thyroid, weight_mgmt, sports, kidney. Empty string if none or unknown.", "string") + ", "
     + ai("insurance_words", "The exact words the patient typed that name their insurance, copied from their message, for example aetna ppo. Empty string if they have not said which insurance they have. Never guess.", "string")
@@ -190,9 +191,9 @@ RETURNING state, age_group, payer, plan_type, conditions;""",
     "Save facts the patient has told you. Pass an empty string for anything not yet known; saved values are kept. Insurance and plan type are only saved when insurance_words are the patient own words from this chat, so never guess them. Call it every time you learn something new."))
 
 nodes.append(pg("find_slots", [860, 260],
-    "SELECT option_no, dietitian_name, starts_at_utc, missing FROM offer_slots($1);",
+    "SELECT option_no, dietitian_name, starts_at_utc, missing, no_match_reason FROM offer_slots($1);",
     "={{ [ " + LEAD_REF + " ] }}",
-    "Find up to 3 dietitians who may treat this patient (state, insurance, age group and specialty are checked in the database), each with their earliest open time. Uses the details saved so far. Returns numbered options (option_no 1 to 3). If the missing column is filled, do NOT show any times: ask the patient for exactly those missing details first. An empty result means no eligible match."))
+    "Find up to 3 dietitians who may treat this patient (state, insurance, age group and specialty are checked in the database), each with their earliest open time. Uses the details saved so far. Returns numbered options (option_no 1 to 3). If the missing column is filled, do NOT show any times: ask the patient for exactly those missing details first. A row with no_match_reason set means no eligible match, and says why (insurance, state or other)."))
 
 nodes.append(pg("hold_slot", [1020, 260],
     "SELECT held, reason, dietitian_name, starts_at_utc FROM hold_option($1, $2::integer);",

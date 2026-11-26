@@ -53,7 +53,8 @@ UNCOVERED_STATE = ("WY", ["wyoming", "WY"])
 PAYERS = {  # supported
     "Aetna": ["aetna", "Aetna", "atena"], "Anthem": ["anthem"], "BCBS": ["blue cross blue shield", "bcbs", "blue cross"],
     "Cigna": ["cigna"], "UnitedHealthcare": ["united healthcare", "UHC"], "UMR": ["umr"], "Oxford": ["oxford"],
-    "Medicare": ["medicare"],
+    "Medicare": ["medicare"], "Medicaid": ["medicaid"], "Meritain": ["meritain"],
+    "Multiplan": ["multiplan"], "Curative": ["curative"], "Tricare": ["tricare east", "tricare west"],
 }
 UNSUPPORTED_PAYERS = ["kaiser", "humana"]
 PLANS = ["PPO", "HMO", "EPO", "POS"]

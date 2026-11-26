@@ -34,7 +34,7 @@ FROM (SELECT NULLIF($3::text, '')::int AS a,
 WHERE lead_ref = $1
 RETURNING state, age_group, payer, plan_type, conditions;
 PREPARE find_s AS
-SELECT option_no, dietitian_name, starts_at_utc, missing FROM offer_slots($1);
+SELECT option_no, dietitian_name, starts_at_utc, missing, no_match_reason FROM offer_slots($1);
 PREPARE hold_s AS
 SELECT held, reason, dietitian_name, starts_at_utc FROM hold_option($1, $2::integer);
 PREPARE confirm_s AS
